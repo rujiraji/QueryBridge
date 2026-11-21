@@ -46,7 +46,7 @@
     },
     {
       "when": "\\b(?:how many\\s+(?!(?:cents|dollars|transactions|orders|sales)\\b).{0,48}\\bsold|(?:units|items)(?: were)? sold|quantity sold)\\b",
-      "unless": "\\b(?:paid(?: units| items| sales)? only|paid (?:units|items)|(?:including|include|excluding|exclude) free)\\b",
+      "unless": "\\b(?:paid(?: units| items| sales)? only|paid (?:(?:[\\w'-]+|\"(?:[^\"]|\"\")*\"|'[^']*') ){0,6}(?:units|items)|(?:including|include|excluding|exclude) free)\\b",
       "question": "Should units sold count paid units only or also include free units?"
     },
     {

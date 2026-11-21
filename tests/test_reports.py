@@ -47,6 +47,7 @@ class CompiledReportTests(unittest.TestCase):
     def test_units_and_revenue_resolve_event_and_product_independently(self):
         for question, expected in (
             ("At event 17, show paid items of Lemon Ice", 7),
+            ("How many paid Lemon Ice units were sold for the active event?", 7),
             ('Show Lemon Ice units for event named "Fall fair" including free sales', 12),
             ("Give me total recorded revenue for Lemon Ice at the active event", 1301),
             ("Give me paid units at inactive event 83", 2),
@@ -65,6 +66,7 @@ class CompiledReportTests(unittest.TestCase):
     def test_quoted_product_name_is_not_an_event_clause(self):
         self.write("""UPDATE products SET name = 'Tea, "event 83"' WHERE id = 10""")
         self.check('Show paid units of "Tea, ""event 83""" at event 17', ((7,),))
+        self.check('How many paid "Tea, ""event 83""" units were sold at event 17?', ((7,),))
 
     def test_changed_boundaries_are_half_open_across_event_states(self):
         self.write("""
@@ -79,6 +81,8 @@ class CompiledReportTests(unittest.TestCase):
         self.assertEqual(answer.parameters["end_utc"], "2028-03-01T10:00:00.000003Z")
         self.check(f"Give me completed revenue for every event {window}", ((1000,),))
         self.check(f"Give me completed revenue for event ID 83 {window}", ((600,),))
+        before_end = window.replace(" to ", " to before ").removesuffix(" exclusive")
+        self.check(f"Give me completed revenue for event ID 83 {before_end}", ((600,),))
 
     def test_missing_conflicting_and_ambiguous_inputs_clarify_before_report(self):
         self.write("""UPDATE products SET name = 'Lemon Ice' WHERE id = 20""")

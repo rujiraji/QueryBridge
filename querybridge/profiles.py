@@ -19,7 +19,7 @@ _TIMESTAMP_INTERVAL = re.compile(
     r"(?:\b(?P<utc>UTC)\s+(?:range|interval|window|bounds)\s*:?\s*)?"
     r"(?:(?P<between>\bbetween)\s+|\bfrom\s+|\bstart\s*[:=]\s*)?"
     rf"(?<![\w:])(?P<start>{_ISO_TIMESTAMP})(?:\s+(?:inclusive|\(inclusive\)))?"
-    r"(?:\s+(?:to|through|until)\s+(?:before\s+)?|\s+(?P<and>and)\s+|\s*/\s*|\s+[-–—]\s+"
+    r"(?:\s+(?:to|through|until)\s+(?P<before>before\s+)?|\s+(?P<and>and)\s+|\s*/\s*|\s+[-–—]\s+"
     r"|\s*(?:[,;]\s*|\band\s+)?\bend\s*[:=]?\s*)"
     rf"(?P<end>{_ISO_TIMESTAMP})(?![\w:+-]|\.\d)",
     re.IGNORECASE,
@@ -60,9 +60,10 @@ def split_half_open_interval(question: str) -> tuple[str, tuple[str, str] | None
         bounds = _utc_bounds(match)
         separator = question[match.end("start"):match.start("end")]
         end = re.match(r"\s+\(?exclusive\b\)?", question[match.end():], re.I)
-        if bounds and re.search(r"\binclusive\b", separator, re.I) and end:
+        if bounds and re.search(r"\binclusive\b", separator, re.I) and (end or match["before"]):
             start, stop = bounds
-            return (question[:match.start()] + " " + question[match.end() + end.end():],
+            after_interval = match.end() + (end.end() if end else 0)
+            return (question[:match.start()] + " " + question[after_interval:],
                     (_utc_text(start), _utc_text(stop)))
     return question, None
 
