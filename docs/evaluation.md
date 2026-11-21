@@ -1,5 +1,35 @@
 # Verification and evaluation
 
+## Independent review follow-up on grouped sums and routing
+
+All four review findings reproduced at `1e2224ec20e7100a3355d84161c4b5220d214b12`. The following checks ran on **`6d4246ee67fce7304e4e8881c34dd9e9b561b344`** with the same 21 benchmark questions, fixture builders and expected results.
+
+| Focused regression | Verified result |
+| --- | --- |
+| Composite foreign key with a NOCASE district and parent TEXT codes `'01'` and `'1'` | A child INTEGER code of 1 matched only `'1'`. The case-different district matched its parent. The report returned exactly `[["North 1",7],["South 1",3]]`. |
+| Event 1 or event 2 before or after the metric | Both word orders requested an event clarification before retrieval, generation or report execution, including when the question explicitly included free units. |
+| Product named “Yesterday” and event named “Waste” | The paid-unit report bound product 10 and event 1 and returned `[[2]]`. A real relative date still triggered the timezone question, and ambiguous waste still triggered the waste question. |
+| Total number of book titles by branch | The scripted generator received the original count request once. Its query returned `[["North",2],["South",2]]`. |
+
+The grouped sum renders each declared key component as `parent_column = +child_column`. The parent supplies the comparison collation, and unary plus removes the child expression’s affinity while preserving its value. Both operands use catalog-quoted identifiers. [SQLite foreign-key comparisons](https://www.sqlite.org/foreignkeys.html#fk_basics) · [SQLite expression affinity](https://www.sqlite.org/datatype3.html#affinity_of_expressions)
+
+```powershell
+python -B -m unittest discover -v
+python -B -m tests.evaluate
+python -B -u -m tests.evaluate --live --generation-model qwen2.5-coder:7b --embedding-model nomic-embed-text:latest --ollama-timeout 120
+python -B -u -m tests.evaluate --live --generation-model qwen3.5:4b --embedding-model nomic-embed-text:latest --ollama-timeout 120
+```
+
+All **73 unit and integration tests passed**. The loopback Ollama 0.40.16 server confirmed cloud features were disabled and used the NVIDIA GeForce RTX 5050 Laptop GPU. Both generation manifests and the embedding manifest matched the SHA-256 pins recorded below.
+
+| Run | Full suite | Original 13 | Compiled reports | App clarifications | Generator decisions | Fixture-byte checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Offline | 21/21 | 13/13 | 13/13 | 3/3 | 5/5 scripted | 21/21 |
+| Live Qwen 2.5 Coder 7B | 21/21 | 13/13 | 13/13 | 3/3 | 5/5 Ollama | 21/21 |
+| Live Qwen 3.5 4B | 21/21 | 13/13 | 13/13 | 3/3 | 5/5 Ollama | 21/21 |
+
+All three evaluators exited 0. The original 13 cases used five compiled reports, three clarifications and five generator decisions in each run. The local traces `.querybridge-data/6d4246e-{offline,qwen25,qwen35}.log` contain per-case routes, timings, SQL, parameters and fixture-byte checks. PR #3 awaits independent review.
+
 ## Compiled reporting accuracy pass
 
 On November 21, 2026 the clean checkout already matched the fetched branch and confirmed draft PR #3 head `7322dab721a736eb0470a19df7bbbf48532c24bc` against `main`. The offline and live runs below tested **`c5d1935f60cad9be4b2bcf7757686dae81fe861e`**. All 21 case IDs, fixtures, questions and independent expectations match the starting revision.
