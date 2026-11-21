@@ -12,6 +12,7 @@ from stat import S_ISREG
 from time import monotonic
 
 from ._json import encode_json, json_row
+from .temporal import utc_microseconds
 from .connector import (
     Column,
     DatabaseError,
@@ -38,7 +39,7 @@ _SQLITE_CASE_MAP = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnop
 
 # These built-ins cover typical reporting queries. SQLite also requires its
 # own trusted-schema checks to pass when a function is invoked from a view.
-_FUNCTIONS = frozenset({
+_BUILTIN_FUNCTIONS = frozenset({
     "abs", "avg", "coalesce", "concat", "concat_ws", "count", "date", "datetime",
     "dense_rank", "first_value", "glob", "group_concat", "ifnull", "instr",
     "julianday", "lag", "last_value", "lead", "length", "like", "lower", "ltrim",
@@ -46,6 +47,7 @@ _FUNCTIONS = frozenset({
     "strftime", "string_agg", "substr", "substring", "sum", "time", "total",
     "trim", "typeof", "unixepoch", "upper",
 })
+_FUNCTIONS = _BUILTIN_FUNCTIONS | {"qb_utc_us"}
 
 
 class SQLiteConnector:
@@ -104,6 +106,12 @@ class SQLiteConnector:
         self, sql: str, parameters: Parameters = (), *, expected_fingerprint: str | None = None,
     ) -> QueryResult:
         """Execute one authorized statement and return a bounded result."""
+        with self.read_queries(expected_fingerprint=expected_fingerprint) as query:
+            return query(sql, parameters)
+
+    @contextmanager
+    def read_queries(self, *, expected_fingerprint: str | None = None):
+        """Run dependent, restricted reads against one snapshot and deadline."""
         deadline = _Deadline(self._limits.timeout_seconds)
         with _read_snapshot(self._database, deadline) as connection:
             listed, table_columns = _relation_catalog(connection)
@@ -114,21 +122,26 @@ class SQLiteConnector:
             connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, _MAX_SQL_BYTES)
             connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_SQLITE_BYTES)
             connection.set_authorizer(authorization)
-            bound = dict(parameters) if isinstance(parameters, Mapping) else tuple(parameters)
-            try:
-                deadline.check()
-                cursor = connection.execute(sql, bound)
-                if cursor.description is None:
-                    raise InvalidQueryError("Supply a query that returns columns.")
-                result = _collect(cursor, sql, self._limits, deadline)
-            except (OverflowError, UnicodeError) as error:
-                raise InvalidQueryError(str(error)) from error
-            except sqlite3.Error as error:
-                deadline.check()
-                raise _query_error(error, authorization.denial) from error
-            if authorization.denial:
-                raise QueryRejectedError(authorization.denial)
-            return result
+
+            def query(sql: str, parameters: Parameters) -> QueryResult:
+                bound = dict(parameters) if isinstance(parameters, Mapping) else tuple(parameters)
+                authorization.denial = None
+                try:
+                    deadline.check()
+                    with closing(connection.execute(sql, bound)) as cursor:
+                        if cursor.description is None:
+                            raise InvalidQueryError("Supply a query that returns columns.")
+                        result = _collect(cursor, sql, self._limits, deadline)
+                except (OverflowError, UnicodeError) as error:
+                    raise InvalidQueryError(str(error)) from error
+                except sqlite3.Error as error:
+                    deadline.check()
+                    raise _query_error(error, authorization.denial) from error
+                if authorization.denial:
+                    raise QueryRejectedError(authorization.denial)
+                return result
+
+            yield query
 
 
 class _Deadline:
@@ -161,6 +174,7 @@ def _read_snapshot(database: Path, deadline: _Deadline) -> Iterator[sqlite3.Conn
             cached_statements=0,
         )) as connection:
             connection.row_factory = sqlite3.Row
+            connection.create_function("qb_utc_us", 1, utc_microseconds, deterministic=True)
             connection.set_progress_handler(deadline.expired, 1_000)
             connection.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
             connection.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)
