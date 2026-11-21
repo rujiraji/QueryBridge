@@ -1,6 +1,7 @@
 {
   "id": "concession-tracker",
-  "version": "4",
+  "version": "5",
+  "report_compiler": "concessions-v1",
   "definitions": [
     {
       "id": "event-scope",

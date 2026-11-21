@@ -52,6 +52,25 @@ def _has_utc_interval(question: str) -> bool:
     return any(_utc_bounds(match) is not None for match in _TIMESTAMP_INTERVAL.finditer(question))
 
 
+def split_half_open_interval(question: str) -> tuple[str, tuple[str, str] | None]:
+    """Remove one explicitly half-open interval, retaining all other request text."""
+    matches = list(_TIMESTAMP_INTERVAL.finditer(question))
+    if len(matches) == 1:
+        match = matches[0]
+        bounds = _utc_bounds(match)
+        separator = question[match.end("start"):match.start("end")]
+        end = re.match(r"\s+\(?exclusive\b\)?", question[match.end():], re.I)
+        if bounds and re.search(r"\binclusive\b", separator, re.I) and end:
+            start, stop = bounds
+            return (question[:match.start()] + " " + question[match.end() + end.end():],
+                    (_utc_text(start), _utc_text(stop)))
+    return question, None
+
+
+def _utc_text(bound: datetime) -> str:
+    return bound.isoformat().removesuffix("+00:00") + "Z"
+
+
 @dataclass(frozen=True)
 class BusinessDefinition:
     id: str
@@ -77,6 +96,7 @@ class BusinessProfile:
     version: str = "1"
     definitions: tuple[BusinessDefinition, ...] = ()
     clarifications: tuple[ClarificationRule, ...] = ()
+    report_compiler: str | None = None
 
     def clarify(self, question: str) -> str | None:
         return next((rule.question for rule in self.clarifications if rule.matches(question)), None)
@@ -95,7 +115,7 @@ class BusinessProfile:
             for name, bound in zip(("start", "end"), bounds):
                 start, end = match.span(name)
                 parts.append(question[previous_end:start])
-                parts.append(bound.isoformat().removesuffix("+00:00") + "Z")
+                parts.append(_utc_text(bound))
                 previous_end = end
         parts.append(question[previous_end:])
         return "".join(parts)
@@ -108,8 +128,12 @@ class BusinessProfile:
             if len(raw) > 65_536:
                 raise ValueError("Profile files are limited to 64 KiB.")
             value = decode_json(raw)
-            if not isinstance(value, dict) or value.keys() != {"id", "version", "definitions", "clarifications"}:
+            if not isinstance(value, dict) or value.keys() - {"report_compiler"} != {
+                "id", "version", "definitions", "clarifications"
+            }:
                 raise ValueError("Expected id, version, definitions, and clarifications.")
+            if "report_compiler" in value and value["report_compiler"] != "concessions-v1":
+                raise ValueError("Unknown report compiler.")
             identity, version = _string(value["id"], 128), _string(value["version"], 128)
             if not isinstance(value["definitions"], list) or not isinstance(value["clarifications"], list):
                 raise ValueError("Definitions and clarifications must be arrays.")
@@ -137,7 +161,7 @@ class BusinessProfile:
                 re.compile(rule.when, re.IGNORECASE)
                 re.compile(rule.unless, re.IGNORECASE)
                 rules.append(rule)
-            return cls(identity, version, tuple(definitions), tuple(rules))
+            return cls(identity, version, tuple(definitions), tuple(rules), value.get("report_compiler"))
         except (OSError, ValueError, RecursionError, re.error) as error:
             raise ProfileError(f"Cannot read business profile {path}. {error}") from error
 

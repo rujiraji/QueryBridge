@@ -3,6 +3,7 @@ import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 from io import StringIO
+from unittest.mock import patch
 
 from .evaluate import CASES, EVENT_TOTALS, run
 
@@ -50,10 +51,13 @@ class EvaluationRegressionTests(unittest.TestCase):
             with self.subTest(fault=label):
                 mutant = replace(cases[identity], offline_decision={"kind": "query", "sql": sql, "parameters": parameters})
                 output = StringIO()
-                with redirect_stdout(output):
+                # Replay the faulty generator decision through real retrieval, parsing,
+                # restricted execution and scoring even for newly compiled reports.
+                with redirect_stdout(output), patch("querybridge.pipeline.compile_report", return_value=None):
                     correct = run(False, None, None, None, cases=(mutant,))
                 self.assertFalse(correct, output.getvalue())
                 records = [json.loads(line) for line in output.getvalue().splitlines() if line.startswith("{")]
                 self.assertEqual(len(records), 1)
                 self.assertFalse(records[0]["passed"])
+                self.assertEqual(records[0]["decision_source"], "scripted")
                 self.assertTrue(records[0]["source_preserved"])

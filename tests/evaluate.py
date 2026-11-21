@@ -214,8 +214,10 @@ def run(live: bool, client: OllamaClient | None, generation: str | None, embeddi
                         "relationship_count": len(context["relationships"]),
                     },
                 })
+            elif detail["status"] == "query":
+                source = "compiled_report"
             else:
-                source = "profile_rule" if detail["status"] == "clarification" else "pipeline_preflight"
+                source = "app_clarification" if detail["status"] == "clarification" else "pipeline_preflight"
             if not correct:
                 detail.update({"expected": case.expected, "expected_focus": case.focus})
                 if context is not None:

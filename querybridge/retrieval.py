@@ -71,7 +71,7 @@ def _prompt_relation(relation: dict) -> dict:
     }
 
 
-class _Catalog:
+class Catalog:
     def __init__(self, schema: DatabaseSchema):
         tables = {
             item.name.translate(_SQLITE_CASE_MAP): item for item in schema.relations
@@ -179,7 +179,7 @@ class ChromaIndex:
         }
 
     def _ensure(self, client, database: Path, schema: DatabaseSchema, profile: BusinessProfile):
-        catalog = _Catalog(schema)
+        catalog = Catalog(schema)
         scope = _digest([os.path.normcase(str(database.resolve())), profile.id])
         name = f"qb-{scope}"
         documents = {

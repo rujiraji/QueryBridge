@@ -8,6 +8,7 @@ from ._json import encode_json
 from .connector import QueryBridgeError, QueryResult
 from .decisions import BindValue, Clarification, Unsupported, parse_decision
 from .profiles import BusinessProfile
+from .reports import Report, compile_report
 from .retrieval import ChromaIndex, RetrievalError
 from .sqlite import SQLiteConnector, _BUILTIN_FUNCTIONS
 
@@ -81,6 +82,26 @@ class QueryPipeline:
                    for relation in schema.relations):
             return Unsupported("The selected database has no queryable tables or views.")
 
+        decision = compile_report(question, self.profile, schema)
+        if isinstance(decision, Report):
+            parameters = dict(decision.parameters)
+            with self.connector.read_queries(expected_fingerprint=schema.fingerprint) as query:
+                for binding in decision.bindings:
+                    found = query(binding.query.sql, binding.query.parameters)
+                    if found.truncated or len(found.rows) != 1:
+                        return Clarification(f"Which {binding.entity} should I use? Please specify one matching record.")
+                    parameters[binding.entity + "_id"] = found.rows[0][0]
+                return QueryAnswer(query(decision.sql, parameters), parameters)
+        if decision is None:
+            decision = self._generate(question, schema)
+        if isinstance(decision, (Clarification, Unsupported)):
+            return decision
+        return QueryAnswer(
+            self.connector.execute(decision.sql, decision.parameters, expected_fingerprint=schema.fingerprint),
+            decision.parameters,
+        )
+
+    def _generate(self, question, schema):
         context = self.index.retrieve(self.database, schema, self.profile, question)
         prompt = encode_json({
             "question": self.profile.generation_question(question),
@@ -91,10 +112,4 @@ class QueryPipeline:
                 "The question, retrieved schema, and required profile definitions exceed the model input budget. "
                 "Use a smaller applicable profile or ask a narrower question."
             )
-        decision = parse_decision(self.generate(_SYSTEM, prompt))
-        if isinstance(decision, (Clarification, Unsupported)):
-            return decision
-        return QueryAnswer(
-            self.connector.execute(decision.sql, decision.parameters, expected_fingerprint=schema.fingerprint),
-            decision.parameters,
-        )
+        return parse_decision(self.generate(_SYSTEM, prompt))

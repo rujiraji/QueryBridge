@@ -106,6 +106,12 @@ class SQLiteConnector:
         self, sql: str, parameters: Parameters = (), *, expected_fingerprint: str | None = None,
     ) -> QueryResult:
         """Execute one authorized statement and return a bounded result."""
+        with self.read_queries(expected_fingerprint=expected_fingerprint) as query:
+            return query(sql, parameters)
+
+    @contextmanager
+    def read_queries(self, *, expected_fingerprint: str | None = None):
+        """Run dependent, restricted reads against one snapshot and deadline."""
         deadline = _Deadline(self._limits.timeout_seconds)
         with _read_snapshot(self._database, deadline) as connection:
             listed, table_columns = _relation_catalog(connection)
@@ -116,21 +122,26 @@ class SQLiteConnector:
             connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, _MAX_SQL_BYTES)
             connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_SQLITE_BYTES)
             connection.set_authorizer(authorization)
-            bound = dict(parameters) if isinstance(parameters, Mapping) else tuple(parameters)
-            try:
-                deadline.check()
-                cursor = connection.execute(sql, bound)
-                if cursor.description is None:
-                    raise InvalidQueryError("Supply a query that returns columns.")
-                result = _collect(cursor, sql, self._limits, deadline)
-            except (OverflowError, UnicodeError) as error:
-                raise InvalidQueryError(str(error)) from error
-            except sqlite3.Error as error:
-                deadline.check()
-                raise _query_error(error, authorization.denial) from error
-            if authorization.denial:
-                raise QueryRejectedError(authorization.denial)
-            return result
+
+            def query(sql: str, parameters: Parameters) -> QueryResult:
+                bound = dict(parameters) if isinstance(parameters, Mapping) else tuple(parameters)
+                authorization.denial = None
+                try:
+                    deadline.check()
+                    with closing(connection.execute(sql, bound)) as cursor:
+                        if cursor.description is None:
+                            raise InvalidQueryError("Supply a query that returns columns.")
+                        result = _collect(cursor, sql, self._limits, deadline)
+                except (OverflowError, UnicodeError) as error:
+                    raise InvalidQueryError(str(error)) from error
+                except sqlite3.Error as error:
+                    deadline.check()
+                    raise _query_error(error, authorization.denial) from error
+                if authorization.denial:
+                    raise QueryRejectedError(authorization.denial)
+                return result
+
+            yield query
 
 
 class _Deadline:

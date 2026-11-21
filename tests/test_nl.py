@@ -3,6 +3,7 @@ import re
 import sqlite3
 import unittest
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
@@ -88,6 +89,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(before, self.database.read_bytes())
 
     def test_paid_units_prompt_includes_the_completed_only_policy(self):
+        self.pipeline.profile = replace(self.profile, report_compiler=None)
         question = "How many paid units only were sold at event 1?"
         sql = (
             "SELECT sum(i.quantity) FROM sale_transaction_items i "
@@ -121,7 +123,8 @@ class PipelineTests(unittest.TestCase):
         database = self.root / "utc-boundaries.sqlite3"
         create_utc_boundaries(database)
         before = database.read_bytes()
-        pipeline = QueryPipeline(database, SQLiteConnector(database), self.profile, self.index, self.generator)
+        pipeline = QueryPipeline(database, SQLiteConnector(database), replace(self.profile, report_compiler=None),
+                                 self.index, self.generator)
         sql = (
             "SELECT sum(total_revenue_cents) FROM sale_transactions WHERE status = 'completed' "
             "AND qb_utc_us(created_at) >= qb_utc_us(?) AND qb_utc_us(created_at) < qb_utc_us(?)"
