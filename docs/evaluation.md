@@ -1,5 +1,56 @@
 # Verification and evaluation
 
+## Compiled reporting accuracy pass
+
+On November 21, 2026 the clean checkout already matched the fetched branch and confirmed draft PR #3 head `7322dab721a736eb0470a19df7bbbf48532c24bc` against `main`. The offline and live runs below tested **`c5d1935f60cad9be4b2bcf7757686dae81fe861e`**. All 21 case IDs, fixtures, questions and independent expectations match the starting revision.
+
+### Offline
+
+```powershell
+python -B -m unittest discover -v
+python -B -m tests.evaluate
+```
+
+All **69 tests** and **21/21 evaluator cases** passed. The offline evaluator ran 13 compiled reports, three application clarifications and five scripted decisions. The evaluator checked each fixture against its pre-indexing bytes after every case. All 21 checks passed. The negative SQL replays explicitly route through the generator path and assert that the evaluator rejects the recorded wrong answers.
+
+The new regressions change event IDs, product names, quantities, revenue and both UTC boundaries. They exercise paid and free units, missing and conflicting scope, unknown and ambiguous products, schema drift and concurrent sales changes. A separate grouped sum uses renamed tables, an embedded quote in the grouping column and overlapping key values that would expose either missing join condition.
+
+### Live
+
+Both `ready` checks passed. The workspace Ollama 0.40.16 server logged cloud disabled on `127.0.0.1:11434` and used CUDA on the NVIDIA GeForce RTX 5050 Laptop GPU. The runs used Windows AMD64, Python 3.12.13, SQLite 3.50.4, ChromaDB 1.5.9 and 768-dimensional local embeddings. The three local manifest digests matched the pins.
+
+| Local tag | Verified SHA-256 |
+| --- | --- |
+| `qwen2.5-coder:7b` | `dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364` |
+| `qwen3.5:4b` | `d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04` |
+| `nomic-embed-text:latest` | `0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f` |
+
+```powershell
+foreach ($tag in @('qwen2.5-coder:7b', 'qwen3.5:4b')) {
+    python -B -m querybridge ready --generation-model $tag --embedding-model nomic-embed-text:latest --ollama-timeout 120
+    python -B -u -m tests.evaluate --live --generation-model $tag --embedding-model nomic-embed-text:latest --ollama-timeout 120
+}
+```
+
+| Generation tag | All 21 | Original 13 | Compiled reports | App clarifications | Ollama decisions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `qwen2.5-coder:7b` | 21/21 | 13/13 | 13/13 | 3/3 | 5/5 |
+| `qwen3.5:4b` | 21/21 | 13/13 | 13/13 | 3/3 | 5/5 |
+
+The original 13 comprise five compiled reports, three clarifications and five model decisions. All eight newer cases use compiled reports. Both evaluators exited 0, with all 42 live source-byte checks passing. Each generated decision used one Ollama call.
+
+| Generated case | Verified outcome on both models | Qwen 2.5 Coder generation (s) | Qwen 3.5 generation (s) |
+| --- | --- | ---: | ---: |
+| Event 1 totals | `[[4,700,450,250]]` | 11.578 | 5.719 |
+| Inactive event 2 totals | `[[1,600,180,420]]` | 2.906 | 3.125 |
+| Completed waste sales cost | `[[180]]` | 2.844 | 2.641 |
+| Square processing fees | Unsupported, fee data unavailable | 2.703 | 2.641 |
+| Average librarian salary | Unsupported, salary data unavailable | 1.625 | 1.343 |
+
+The compiled boundary report returned **1,100 cents** across all events. Its transaction IDs were 105, 106 and 110. The adjacent microsecond windows selected 106 at the start and 110 immediately before the end. Named-product reports returned 400 cents for Water, two paid Water units and three Water units including free sales. The inactive event returned two paid units. The reversal count was one, and the composite library join returned North 2 and South 6.
+
+There were **zero benchmark misses** in either live run. The evidence covers these fixtures, the supported report forms and the five questions delegated to each model. Open-ended SQL accuracy and compatibility with other deployed tracker schemas still require separate evidence. PR #3 awaits independent review. Per-case SQL, bind values, rows, decision sources and timings are in the local traces `.querybridge-data/c5d1935-{offline,qwen25,qwen35}.log`.
+
 ## Phase 1 review
 
 The independent review of `8045064b6e32752596c9ebb2bf700aadd16fb972` passed all 26 generic tests on Python 3.12.14 with SQLite 3.53.1. Additional authorization and concurrent-WAL snapshot checks passed. The installed wheel CLI reproduced the fixture totals and preserved the source bytes. The reviewer could not independently rerun the authenticated tracker check. The Phase 2 implementer reran `python -B -m tests.check_tracker ../concession-stand-tracker` against `60bcd03787145a16ee5d0073bea36aabb224a982` and matched 17 tables, 19 declared foreign keys, all expected report totals, and five remaining units. Live tracker data and older deployed schemas remain unverified. [Tracker findings](concession-tracker.md)
