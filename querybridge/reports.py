@@ -65,14 +65,15 @@ def grouped_sum(question: str, schema: DatabaseSchema):
     order = re.search(r",?\s+(?:ordered|sorted)(?: alphabetically)? by (.+)$", text, re.I)
     if order:
         text = text[:order.start()]
-    match = re.fullmatch(r"(?:show|list|give) (.+?) and (?:their |the )?(?:total|sum of) (.+)", text, re.I)
+    match = re.fullmatch(r"(?:show|list|give) (.+?) and (?:their |the )?(total|sum of) (.+)", text, re.I)
     if match:
-        dimension, measure = match.groups()
+        dimension, aggregate, measure = match.groups()
     else:
         match = re.fullmatch(r"(?:sum|total|sum of|show total) (.+?) (?:by|per|grouped by) (.+)", text, re.I)
         if not match:
             return None
         measure, dimension = match.groups()
+        aggregate = ""
 
     catalog = Catalog(schema)
     measures = []
@@ -86,8 +87,10 @@ def grouped_sum(question: str, schema: DatabaseSchema):
             if (_field_matches(dimension, table, column["name"])
                     and (not order or _field_matches(order[1], table, column["name"]))):
                 dimensions.append((table, column["name"]))
+    # "Their total ..." can also introduce a count or another aggregate.
+    # Only claim this form when its measure resolves to a catalog column.
     if not measures or not dimensions:
-        if re.match(r"(?:show|list|give) .+? and (?:their |the )?(?:total|sum of) ", text, re.I):
+        if aggregate.lower() == "sum of" or (aggregate and measures):
             return Clarification("Which catalog measure and grouping column should I use?")
         return None
     if len(measures) != 1 or len(dimensions) != 1:
@@ -105,7 +108,10 @@ def grouped_sum(question: str, schema: DatabaseSchema):
         raise ReportPlanError("The grouped sum requires one declared relationship to the full parent key.")
     edge = edges[0]
     quote = _quote_identifier
-    join = " AND ".join(f"c.{quote(a)} = p.{quote(b)}" for a, b in zip(edge.columns, edge.referenced_columns))
+    # SQLite FK equality uses the parent's collation (left operand) and
+    # affinity. Unary + removes the child's affinity without changing its value.
+    join = " AND ".join(f"p.{quote(parent_col)} = +c.{quote(child_col)}"
+                        for child_col, parent_col in zip(edge.columns, edge.referenced_columns))
     label = f"p.{quote(dimension)}"
     sql = (f"SELECT {label}, SUM(c.{quote(metric['name'])}) FROM {quote(edge.table)} AS c "
            f"JOIN {quote(edge.referenced_table)} AS p ON {join} GROUP BY {label}")

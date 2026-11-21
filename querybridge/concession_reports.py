@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from .connector import DatabaseSchema
 from .decisions import Clarification, Proposal
-from .profiles import split_half_open_interval
+from .profiles import QUOTED_ENTITY, split_half_open_interval
 from .reports import EntityBinding, Report, ReportPlanError
 from .retrieval import Catalog, Relationship
 
@@ -21,8 +21,6 @@ _SCOPE = re.compile(
 )
 _SCOPE_QUESTION = "Which single event ID, named event, active event, or all-events scope should I use?"
 _DATE_QUESTION = "What single UTC interval should I use, with an inclusive start and exclusive end?"
-# Keep quoted entity names opaque to scope, date and punctuation parsing.
-_QUOTED = re.compile(r'''"(?:[^"]|"")*"|(?<!\w)'(?:[^']|'')*'(?!\w)''')
 _NAME = r"""(?:"[^"]+"|'[^']+'|[\w][\w ’'-]*?)"""
 _SHOW = r"(?:(?:what (?:is|was|were|are)|show(?: me)?|give(?: me)?) (?:the )?)?"
 _UNITS = re.compile(
@@ -74,7 +72,7 @@ def _metric(text: str, dated: bool) -> Metric | Clarification | None:
     if _IDS.fullmatch(text):
         return Metric("ids")
     paid_scope = _PAYMENT.search(text)
-    units = _UNITS.fullmatch(text[:paid_scope.start()] if paid_scope else text)
+    units = _UNITS.fullmatch(text[:paid_scope.start()].rstrip() if paid_scope else text)
     if paid_scope and not units:
         units = _UNITS.fullmatch(text)
         paid_scope = None
@@ -146,7 +144,7 @@ def concession_report(question: str, schema: DatabaseSchema):
 
     if "\x00" in question:
         return None
-    question = _QUOTED.sub(protect, question)
+    question = QUOTED_ENTITY.sub(protect, question)
     text, bounds = split_half_open_interval(question.strip())
     # Discard only scaffolding around the parsed interval. Retain other filters.
     if bounds:
@@ -157,17 +155,28 @@ def concession_report(question: str, schema: DatabaseSchema):
         text = re.split(r"\s+(?=(?:use the |from |between |start[:=]|utc (?:interval|range)|\d{4}-))",
                         text, maxsplit=1, flags=re.I)[0]
     scopes = list(_SCOPE.finditer(text))
-    core = _SCOPE.sub(" ", text).strip(" ,.?!")
+    parts = []
+    previous_end = 0
+    for scope in scopes:
+        gap = text[previous_end:scope.start()]
+        # A conjunction between two event clauses belongs to the scope,
+        # wherever those clauses occur relative to the metric and its modifiers.
+        if not previous_end or not re.fullmatch(r"\s*,?\s*(?:and|or)\s+", gap, re.I):
+            parts.append(gap)
+        previous_end = scope.end()
+    parts.append(text[previous_end:])
+    core = " ".join(parts).strip(" ,.?!")
     core = re.sub(r",\s+(?=(?:sorted|ordered) by\b)", " ", core, flags=re.I)
     metric = _metric(core, bool(bounds or date_hint))
-    if not metric and len(scopes) > 1:
-        # Coordinated event clauses are ambiguous even when connected by "or".
-        metric = _metric(re.sub(r"\b(?:and|or)\s*$", "", core, flags=re.I), bool(bounds or date_hint))
-    if metric is None or isinstance(metric, Clarification):
+    if metric is None:
+        return None
+    if len(scopes) > 1:
+        return Clarification(_SCOPE_QUESTION)
+    if isinstance(metric, Clarification):
         return metric
     if date_hint or (metric.kind == "ids" and not bounds):
         return Clarification(_DATE_QUESTION)
-    if len(scopes) != 1:
+    if not scopes:
         return Clarification(_SCOPE_QUESTION)
     match = scopes[0]
     if match["multiple"] or not any(match.groupdict().values()):

@@ -14,6 +14,19 @@ class ProfileError(QueryBridgeError):
     code = "profile_error"
 
 
+QUOTED_ENTITY = re.compile(r'''"(?:[^"]|"")*"|(?<!\w)'(?:[^']|'')*'(?!\w)''')
+
+
+def _clarification_literal(match: re.Match[str]) -> str:
+    # Preserve quoted policy terms elsewhere, e.g. asking about "waste".
+    before, after = match.string[:match.start()], match.string[match.end():]
+    if (re.search(r"\b(?:event|product|named|(?:revenue(?: in cents)?|(?:units|items)(?: only)?)"
+                  r"\s+(?:for|of|from))\s+$", before, re.I)
+            or re.match(r"\s+(?:units|items)\b", after, re.I)):
+        return '""'
+    return match[0]
+
+
 _ISO_TIMESTAMP = _ISO_DATETIME + r"(?:Z|[+-][0-9]{2}:?[0-5][0-9]|\s+UTC)?"
 _TIMESTAMP_INTERVAL = re.compile(
     r"(?:\b(?P<utc>UTC)\s+(?:range|interval|window|bounds)\s*:?\s*)?"
@@ -100,6 +113,9 @@ class BusinessProfile:
     report_compiler: str | None = None
 
     def clarify(self, question: str) -> str | None:
+        if self.report_compiler == "concessions-v1":
+            # Apply when/unless rules to the request surrounding literal names.
+            question = QUOTED_ENTITY.sub(_clarification_literal, question)
         return next((rule.question for rule in self.clarifications if rule.matches(question)), None)
 
     def generation_question(self, question: str) -> str:
